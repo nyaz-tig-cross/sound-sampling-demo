@@ -1,312 +1,481 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>音声のデジタル化 体験（加工版）</title>
 <style>
+:root { --orig:#0070bd; --orig-light:#b5d6ee; --proc:#c94f00; --proc-light:#f3cdb3; --ink:#222; --sub:#555; --line:#d8dee5; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
 body {
-  font-family: "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
-  background: #fafafa;
-  color: #222;
-  text-align: center;
-  margin: 28px;
+  margin:0 auto; padding:14px 16px 24px; max-width:1040px;
+  font-family:"Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+  background:#f5f7f9; color:var(--ink); line-height:1.5;
 }
-h1 { color:#007acc; margin-bottom:4px; }
-p.lead { margin-top:0; color:#444; }
+h1 { color:var(--orig); font-size:1.4rem; margin:0 0 10px; }
+h2 { font-size:1rem; margin:0; }
+.card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin-top:12px; }
+.note { font-size:.85rem; color:var(--sub); margin:4px 0 0; }
+:focus-visible { outline:3px solid #ffb000; outline-offset:2px; }
 
+/* 音声の選択 */
 #dropzone {
-  width: 88%;
-  max-width: 1000px;
-  margin: 18px auto;
-  padding: 36px;
-  border-radius: 12px;
-  border: 3px dashed #007acc;
-  background: #eaf5ff;
-  color: #005a9e;
-  transition: background-color .15s;
+  display:block; padding:64px 16px; text-align:center; cursor:pointer;
+  border:3px dashed var(--orig); border-radius:12px; background:#eaf5ff; color:#005a9e;
 }
-#dropzone.dragover { background:#cfeeff; }
+#dropzone strong { display:block; font-size:1.3rem; }
+body.loaded #dropzone { display:flex; flex-wrap:wrap; gap:0 16px; justify-content:space-between; padding:8px 14px; border-width:2px; }
+body.loaded #dropzone strong { font-size:1rem; overflow-wrap:anywhere; }
+body.dragover #dropzone { background:#cfeeff; }
+#file { position:absolute; width:1px; height:1px; opacity:0; }
+#file:focus-visible + #dropzone { outline:3px solid #ffb000; outline-offset:2px; }
+#error { color:#b00020; font-weight:bold; margin:8px 0 0; }
 
-canvas {
-  width: 88%;
-  max-width: 1000px;
-  height: 160px;
-  background:#fff;
-  border-radius:8px;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
-  display:block;
-  margin: 16px auto;
-}
-
-.controls {
-  width: 88%;
-  max-width: 1000px;
-  margin: 8px auto 22px auto;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  gap:12px;
-  flex-wrap:wrap;
-}
-
-.info {
-  width:100%;
-  text-align:center;
-  margin-top:6px;
-  color:#333;
-  font-size:16px;
-}
-
+/* 再生 */
+canvas { display:block; width:100%; }
+#seek { cursor:pointer; touch-action:pan-y; border-radius:4px; }
+#waveform { height:130px; }
+#zoom { height:150px; }
+.transport { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-top:8px; }
+#time { font-size:1.3rem; font-weight:bold; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#time small { font-weight:normal; color:var(--sub); }
+#status { color:var(--sub); margin-right:auto; }
 button {
-  background:#007acc;
-  color:white;
-  border:none;
-  padding:8px 16px;
-  border-radius:8px;
-  cursor:pointer;
-  font-size:15px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  font:inherit; padding:9px 16px; border-radius:8px; border:2px solid; background:#fff; cursor:pointer;
 }
-button:disabled { opacity:0.5; cursor:default; }
-button.active { background:#005a9e; } /* 押下状態 */
+#playOriginalBtn, #playProcessedBtn { min-width:13em; font-weight:bold; }
+#playOriginalBtn { color:var(--orig); }
+#playProcessedBtn { color:var(--proc); }
+#playOriginalBtn.active { background:var(--orig); border-color:var(--orig); color:#fff; }
+#playProcessedBtn.active { background:var(--proc); border-color:var(--proc); color:#fff; }
+#stopBtn { color:#444; }
+#stopBtn:disabled { opacity:.45; cursor:default; }
 
-.slider-row {
-  width:88%;
-  max-width:1000px;
-  margin:10px auto;
-}
+/* 設定 */
+.settings { display:grid; grid-template-columns:3fr 2fr; gap:0 12px; }
+.setting-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 12px; }
+.value { font-size:1.5rem; font-weight:bold; color:var(--proc); white-space:nowrap; }
+input[type=range] { display:block; width:100%; height:28px; margin:2px 0 0; accent-color:var(--proc); cursor:pointer; }
+/* つまみの中心が動く範囲（両端から約8px内側）に目盛りを合わせる */
+.ticks { display:flex; justify-content:space-between; margin:0 8px; font-size:.8rem; color:#444; user-select:none; }
+.ticks span { width:0; display:flex; justify-content:center; }
+.zoom-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 16px; margin-bottom:6px; }
+.legend { font-size:.85rem; }
+.legend b { font-size:1rem; }
 
-.slider-label {
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  margin-bottom:6px;
-  font-size: 1.5em;
-  color: #222;
-}
-
-.small-note { font-size:0.9em; color:#555; margin-top:6px; }
-
-input[type=range] {
-  width:100%;
-  height:28px;
-  background:transparent;
-}
-
-.ticks {
-  display:flex;
-  justify-content:space-between;
-  font-size:0.85em;
-  margin-top:6px;
-  color:#444;
-  user-select:none;
-}
-
-@media (max-width:600px){
-  .slider-label { font-size:1.15em; }
+@media (max-width:760px) {
+  .settings { grid-template-columns:minmax(0,1fr); }
+  .ticks { font-size:.7rem; }
+  #playOriginalBtn, #playProcessedBtn { flex:1 1 100%; }
+  #stopBtn { flex:1 1 100%; }
 }
 </style>
 </head>
 <body>
 <h1>音声のデジタル化 体験（加工版）</h1>
-<p class="lead">音声ファイル（mp3,wav等）を下の枠にドラッグ＆ドロップしてください。再生ボタンでオリジナル音声、加工して再生ボタンでサンプリング/量子化を適用して再生できます。</p>
 
-<div id="dropzone">ここに音声ファイルをドロップ</div>
+<input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac">
+<label id="dropzone" for="file">
+  <strong id="fileName">ここに音声ファイルをドロップ</strong>
+  <span id="fileHint">またはクリック（タップ）して選択（mp3・wav など）</span>
+</label>
+<p id="error" role="alert" hidden></p>
 
-<canvas id="waveform"></canvas>
-
-<div class="info">
-  <div id="duration">再生時間：-- 秒</div>
-  <div style="margin-top:8px;">
-    <button id="playOriginalBtn" disabled>▶ 再生</button>
-    <button id="playProcessedBtn" disabled>▶ 加工して再生</button>
-    <button id="stopBtn" disabled>⏹ 停止</button>
+<main id="work" hidden>
+  <div class="card">
+    <div id="seek" role="slider" tabindex="0" aria-label="再生位置" aria-valuemin="0">
+      <canvas id="waveform"></canvas>
+    </div>
+    <div class="transport">
+      <div id="time"><span id="now">0:00.0</span> <small>/ <span id="total"></span></small></div>
+      <div id="status"></div>
+      <button id="playOriginalBtn"></button>
+      <button id="playProcessedBtn"></button>
+      <button id="stopBtn">⏹ 停止</button>
+    </div>
+    <p class="note">波形をクリック（ドラッグ）すると、その位置から聞けます。</p>
   </div>
-</div>
 
-<div class="slider-row">
-  <div class="slider-label">
-    <div>サンプリング周波数</div>
-    <div><span id="srValueLabel">44100</span> Hz</div>
+  <div class="settings">
+    <div class="card">
+      <div class="setting-head">
+        <h2><label for="srSlider">標本化（サンプリング）周波数</label></h2>
+        <div class="value" id="srValueLabel"></div>
+      </div>
+      <input id="srSlider" type="range" min="0" max="7" step="1" value="6">
+      <div class="ticks" id="srTicks" aria-hidden="true"></div>
+      <p class="note" id="srNote"></p>
+    </div>
+    <div class="card">
+      <div class="setting-head">
+        <h2><label for="bitSlider">量子化ビット数</label></h2>
+        <div class="value" id="bitValueLabel"></div>
+      </div>
+      <input id="bitSlider" type="range" min="0" max="3" step="1" value="3">
+      <div class="ticks" id="bitTicks" aria-hidden="true"></div>
+      <p class="note" id="bitNote"></p>
+    </div>
   </div>
-  <input id="srSlider" type="range" min="0" max="7" step="1" value="6">
-  <div class="ticks" id="srTicks"></div>
-</div>
 
-<div class="slider-row">
-  <div class="slider-label">
-    <div>量子化ビット数</div>
-    <div><span id="bitValueLabel">16</span> bit</div>
+  <div class="card">
+    <div class="zoom-head">
+      <h2>再生位置の波形を拡大（1000分の5秒間）</h2>
+      <div class="legend"><b style="color:var(--orig)">━</b> 元の音声　<b style="color:var(--proc)">●</b> 加工した音声（標本点）</div>
+    </div>
+    <canvas id="zoom" role="img" aria-label="再生位置付近の、元の音声と加工した音声の波形"></canvas>
   </div>
-  <input id="bitSlider" type="range" min="0" max="3" step="1" value="3">
-  <div class="ticks" id="bitTicks"></div>
-</div>
-
-<div class="small-note">※ 96000Hzはハイレゾをイメージしています。</div>
+  <p class="note">※ 96000Hzはハイレゾをイメージしています。元の音声より大きい値にしても、元の音声より良い音にはなりません。</p>
+</main>
 
 <script>
 const srList = [4000,8000,12000,20000,24000,36000,44100,96000];
 const bitList = [4,8,12,16];
+const ZOOM_SECONDS = 0.005;
+const COLORS = {
+  original:  { strong:'#0070bd', light:'#b5d6ee' },
+  processed: { strong:'#c94f00', light:'#f3cdb3' },
+};
+const $ = id => document.getElementById(id);
+const waveform = $('waveform'), zoom = $('zoom'), seek = $('seek');
+const srSlider = $('srSlider'), bitSlider = $('bitSlider');
+const playButtons = { original:$('playOriginalBtn'), processed:$('playProcessedBtn') };
+const playLabels = { original:'▶ 元の音声を再生', processed:'▶ 加工して再生' };
 
-let audioCtx=null;
-let originalBuffer=null;
-let processedBuffer=null;
-let sourceNode=null;
-let channelData=null;
-let origSampleRate=44100;
+let audioCtx = null;
+let originalBuffer = null;
+let processedBuffer = null;   // 設定を変えたら null に戻し、必要になったときに作り直す
+let filePeak = 1;
+let mode = 'original';        // 聞いている（波形を表示している）音声
+let sourceNode = null;        // 再生中だけ入る
+let startedAt = 0;            // 再生を始めた時刻（audioCtx の時計）
+let offset = 0;               // 再生を始めた位置（秒）。止まっている間は現在位置
+let scrub = null;             // 波形をドラッグしている間の位置（秒）
+let peaks = null;             // 全体の波形の、1列ごとの最小値と最大値
+let loadId = 0;
+let lastZoomDraw = 0;
 
-/* UI */
-const dropzone = document.getElementById('dropzone');
-const canvas = document.getElementById('waveform');
-const ctx = canvas.getContext('2d');
-const durationEl = document.getElementById('duration');
-const playOriginalBtn = document.getElementById('playOriginalBtn');
-const playProcessedBtn = document.getElementById('playProcessedBtn');
-const stopBtn = document.getElementById('stopBtn');
-const srSlider = document.getElementById('srSlider');
-const srValueLabel = document.getElementById('srValueLabel');
-const srTicks = document.getElementById('srTicks');
-const bitSlider = document.getElementById('bitSlider');
-const bitValueLabel = document.getElementById('bitValueLabel');
-const bitTicks = document.getElementById('bitTicks');
+const targetRate = () => srList[srSlider.value];
+const targetBits = () => bitList[bitSlider.value];
 
-/* ticks表示 */
-srTicks.innerHTML = srList.map(v=>`<div>${v}</div>`).join('');
-bitTicks.innerHTML = bitList.map(v=>`<div>${v}</div>`).join('');
-srValueLabel.textContent = srList[srSlider.value];
-bitValueLabel.textContent = bitList[bitSlider.value];
-
-/* ドロップ */
-dropzone.addEventListener('dragover', e=>{ e.preventDefault(); dropzone.classList.add('dragover'); });
-dropzone.addEventListener('dragleave', e=>{ e.preventDefault(); dropzone.classList.remove('dragover'); });
-dropzone.addEventListener('drop', async e=>{
-  e.preventDefault(); dropzone.classList.remove('dragover');
-  const file=e.dataTransfer.files[0];
-  if(!file||!file.type.startsWith('audio/')){ alert('音声ファイルをドロップしてください。'); return; }
-  dropzone.textContent=`読み込み中: ${file.name}`;
-  try{
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    const arrayBuffer = await file.arrayBuffer();
-    originalBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-  }catch(err){
-    alert('音声の読み込みに失敗しました。'); dropzone.textContent='ここに音声ファイルをドロップ'; return;
+/* ---- 標本化と量子化 ---- */
+function sampleAt(data, pos) {
+  const i = Math.floor(pos);
+  const a = data[i] || 0, b = i + 1 < data.length ? data[i + 1] : a;
+  return a + (b - a) * (pos - i);
+}
+function quantize(v, bits) {
+  const half = 2 ** (bits - 1);   // 段階数は 2^bits（-half ～ half-1）
+  return Math.max(-half, Math.min(half - 1, Math.round(v * half))) / half;
+}
+/* ブラウザによっては 4000Hz のバッファを作れないので、
+   標本点どうしを直線で結び、出力側の周波数に直したバッファを作る */
+function makeProcessed() {
+  const { numberOfChannels, length, sampleRate } = originalBuffer;
+  const rate = targetRate(), bits = targetBits();
+  const buffer = audioCtx.createBuffer(numberOfChannels, length, sampleRate);
+  for (let ch = 0; ch < numberOfChannels; ch++) {
+    const data = originalBuffer.getChannelData(ch), out = buffer.getChannelData(ch);
+    let n = -1, a = 0, b = 0;
+    for (let i = 0; i < length; i++) {
+      const pos = i * rate / sampleRate, k = Math.floor(pos);
+      if (k !== n) {
+        n = k;
+        a = quantize(sampleAt(data, n * sampleRate / rate), bits);
+        b = quantize(sampleAt(data, (n + 1) * sampleRate / rate), bits);
+      }
+      out[i] = a + (b - a) * (pos - n);
+    }
   }
-  dropzone.textContent=`読み込み完了: ${file.name}`;
-  channelData = originalBuffer.getChannelData(0);
-  origSampleRate = originalBuffer.sampleRate;
-  durationEl.textContent = `再生時間：${originalBuffer.duration.toFixed(2)} 秒`;
-  playOriginalBtn.disabled=false;
-  playProcessedBtn.disabled=false;
-  stopBtn.disabled=true;
-  drawWaveform(originalBuffer);
+  return buffer;
+}
+function currentBuffer() {
+  if (mode === 'original') return originalBuffer;
+  return processedBuffer ||= makeProcessed();
+}
+
+/* ---- 再生 ---- */
+function position() {
+  if (scrub !== null) return scrub;
+  if (!sourceNode) return offset;
+  // スピーカーから出るまでの遅れを引いて、聞こえている位置に合わせる
+  const elapsed = audioCtx.currentTime - startedAt - (audioCtx.outputLatency || 0);
+  return Math.min(originalBuffer.duration, offset + Math.max(0, elapsed));
+}
+function halt() {
+  if (!sourceNode) return;
+  offset = position();
+  sourceNode.onended = null;   // 古い音声の終了通知で、新しい再生を止めないようにする
+  sourceNode.stop();
+  sourceNode.disconnect();
+  sourceNode = null;
+}
+function start() {
+  const buffer = currentBuffer();   // 計算に時間がかかるので、前の音を止める前に済ませる
+  halt();
+  if (offset >= originalBuffer.duration) offset = 0;
+  audioCtx.resume();
+  sourceNode = audioCtx.createBufferSource();
+  sourceNode.buffer = buffer;
+  sourceNode.connect(audioCtx.destination);
+  sourceNode.onended = stop;
+  startedAt = audioCtx.currentTime;
+  sourceNode.start(0, offset);
+  requestAnimationFrame(tick);
+}
+function stop() {
+  halt();
+  offset = 0;
+  refresh();
+}
+function togglePlay(next) {
+  if (sourceNode && mode === next) {
+    halt();
+  } else {
+    setMode(next);
+    start();
+  }
+  refresh();
+}
+function setMode(next) {
+  if (mode !== next) peaks = null;
+  mode = next;
+}
+function seekTo(t) {
+  const playing = !!sourceNode;
+  halt();
+  offset = Math.max(0, Math.min(originalBuffer.duration, t));
+  if (playing) start();
+  refresh();
+}
+
+/* ---- 表示 ---- */
+function formatTime(t) {
+  const tenths = Math.floor(t * 10 + 1e-6);
+  return `${Math.floor(tenths / 600)}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
+}
+function prepare(canvas) {
+  const ratio = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const pw = Math.round(w * ratio), ph = Math.round(h * ratio);
+  if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  const c = canvas.getContext('2d');
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  c.clearRect(0, 0, w, h);
+  return { c, w, h };
+}
+function computePeaks(data, width) {
+  const result = [];
+  for (let x = 0; x < width; x++) {
+    const from = Math.floor(x * data.length / width);
+    const to = Math.max(from + 1, Math.floor((x + 1) * data.length / width));
+    let min = Infinity, max = -Infinity;
+    for (let i = from; i < to && i < data.length; i++) {
+      if (data[i] < min) min = data[i];
+      if (data[i] > max) max = data[i];
+    }
+    result.push(min <= max ? [min, max] : [0, 0]);
+  }
+  return result;
+}
+function drawWaveform() {
+  const { c, w, h } = prepare(waveform);
+  if (!w) return;
+  if (!peaks || peaks.length !== w) peaks = computePeaks(currentBuffer().getChannelData(0), w);
+  const top = 12, mid = top + (h - top) / 2, amp = (h - top) / 2;
+  const x = position() / originalBuffer.duration * w;
+  const color = COLORS[mode];
+  c.fillStyle = mode === 'original' ? '#eef6fc' : '#fdf2ea';
+  c.fillRect(0, top, x, h - top);
+  peaks.forEach(([min, max], i) => {
+    c.fillStyle = i < x ? color.strong : color.light;
+    const y = mid - max * amp;
+    c.fillRect(i, y, 1, Math.max(1, (max - min) * amp));
+  });
+  // 再生位置
+  const px = Math.max(6, Math.min(w - 6, x));
+  c.fillStyle = '#222';
+  c.fillRect(Math.max(0, Math.min(w - 2, x - 1)), 6, 2, h - 6);
+  c.beginPath(); c.arc(px, 6, 6, 0, Math.PI * 2); c.fill();
+}
+function drawZoom() {
+  const { c, w, h } = prepare(zoom);
+  if (!w) return;
+  const data = originalBuffer.getChannelData(0), rate = originalBuffer.sampleRate;
+  // 波形が左右に揺れて見えないよう、近くの「0を上向きに横切る点」から描く
+  const from = Math.floor(Math.min(position(), Math.max(0, originalBuffer.duration - ZOOM_SECONDS)) * rate);
+  let first = from;
+  for (let i = from + 1; i < from + rate * 0.01 && i + ZOOM_SECONDS * rate < data.length; i++) {
+    if (data[i - 1] < 0 && data[i] >= 0) { first = i; break; }
+  }
+  const t0 = first / rate;
+  const toX = t => (t - t0) / ZOOM_SECONDS * w;
+  const toY = v => h / 2 - v / filePeak * (h / 2 - 8);
+
+  const bits = targetBits(), levels = 2 ** bits, half = levels / 2;
+  const gap = toY(0) - toY(1 / half);
+  c.fillStyle = '#e3e8ed';
+  if (gap >= 5) for (let k = -half; k < half; k++) c.fillRect(0, toY(k / half) - .5, w, 1);
+  c.fillStyle = '#aab4be';
+  c.fillRect(0, h / 2 - .5, w, 1);
+
+  c.lineJoin = 'round';
+  c.lineWidth = 3; c.strokeStyle = COLORS.original.strong; c.globalAlpha = .55;
+  c.beginPath();
+  for (let i = first; i <= first + ZOOM_SECONDS * rate + 1 && i < data.length; i++) c.lineTo(toX(i / rate), toY(data[i]));
+  c.stroke();
+  c.globalAlpha = 1;
+
+  const sr = targetRate(), points = [];
+  const last = Math.min(Math.ceil((t0 + ZOOM_SECONDS) * sr), Math.floor(originalBuffer.duration * sr));
+  for (let n = Math.floor(t0 * sr); n <= last; n++) {
+    points.push([toX(n / sr), toY(quantize(sampleAt(data, n * rate / sr), bits))]);
+  }
+  c.lineWidth = 1.5; c.strokeStyle = c.fillStyle = COLORS.processed.strong;
+  c.beginPath(); points.forEach(p => c.lineTo(...p)); c.stroke();
+  const r = Math.max(1, Math.min(4.5, w / (ZOOM_SECONDS * sr) * .35));
+  points.forEach(([x, y]) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); });
+}
+function drawProgress() {
+  const t = position();
+  drawWaveform();
+  $('now').textContent = formatTime(t);
+  seek.setAttribute('aria-valuenow', t.toFixed(1));
+  seek.setAttribute('aria-valuetext', `${t.toFixed(1)}秒`);
+}
+function tick(now) {
+  if (!sourceNode) return;
+  drawProgress();
+  // 拡大波形は速く変わりすぎると読み取れないので、1秒に約6回だけ描き直す
+  if (now - lastZoomDraw > 160) { drawZoom(); lastZoomDraw = now; }
+  requestAnimationFrame(tick);
+}
+function refresh() {
+  if (!originalBuffer) return;
+  const playing = !!sourceNode;
+  for (const key in playButtons) {
+    const active = playing && mode === key;
+    playButtons[key].classList.toggle('active', active);
+    playButtons[key].textContent = active ? '⏸ 一時停止' : playLabels[key];
+  }
+  $('stopBtn').disabled = !playing && offset === 0;
+  const name = mode === 'original' ? '元の音声' : '加工した音声';
+  $('status').textContent = name + (playing ? 'を再生中' : offset > 0 ? '（一時停止中）' : '');
+  drawProgress();
+  drawZoom();
+}
+function updateLabels() {
+  $('srValueLabel').textContent = `${targetRate()} Hz`;
+  $('bitValueLabel').textContent = `${targetBits()} bit`;
+  srSlider.setAttribute('aria-valuetext', `${targetRate()}ヘルツ`);
+  bitSlider.setAttribute('aria-valuetext', `${targetBits()}ビット`);
+  $('srNote').textContent = `1秒間に ${targetRate().toLocaleString()} 回、音の大きさを記録します。`;
+  $('bitNote').textContent = `音の大きさを ${(2 ** targetBits()).toLocaleString()} 段階で表します。`;
+}
+
+/* ---- 音声の読み込み ---- */
+async function loadFile(file) {
+  if (!file) return;
+  const id = ++loadId;
+  const previous = originalBuffer ? $('fileName').dataset.name : '';
+  $('error').hidden = true;
+  $('fileName').textContent = `読み込み中: ${file.name}`;
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const buffer = await audioCtx.decodeAudioData(await file.arrayBuffer());
+    if (id !== loadId) return;
+    halt();
+    originalBuffer = buffer;
+  } catch (err) {
+    if (id !== loadId) return;
+    $('fileName').textContent = previous ? `🎵 ${previous}` : 'ここに音声ファイルをドロップ';
+    $('error').textContent = `「${file.name}」を読み込めませんでした。mp3 や wav などの音声ファイルを選んでください。`;
+    $('error').hidden = false;
+    return;
+  }
+  processedBuffer = peaks = null;
+  offset = 0; scrub = null; mode = 'original';
+  filePeak = 0.05;
+  for (const v of originalBuffer.getChannelData(0)) if (Math.abs(v) > filePeak) filePeak = Math.abs(v);
+  $('fileName').dataset.name = file.name;
+  $('fileName').textContent = `🎵 ${file.name}`;
+  $('fileHint').textContent = '別の音声に変える';
+  $('total').textContent = formatTime(originalBuffer.duration);
+  seek.setAttribute('aria-valuemax', originalBuffer.duration.toFixed(1));
+  document.body.classList.add('loaded');
+  $('work').hidden = false;
+  refresh();
+}
+$('file').addEventListener('change', e => { loadFile(e.target.files[0]); e.target.value = ''; });
+window.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragover'); });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragover'); });
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  document.body.classList.remove('dragover');
+  loadFile(e.dataTransfer.files[0]);
 });
 
-/* 波形描画 */
-function drawWaveform(buffer){
-  const pixelRatio = window.devicePixelRatio ||1;
-  const width=canvas.clientWidth, height=canvas.clientHeight;
-  canvas.width=Math.floor(width*pixelRatio);
-  canvas.height=Math.floor(height*pixelRatio);
-  ctx.scale(pixelRatio,pixelRatio);
-  const data=buffer.getChannelData(0);
-  const step=Math.ceil(data.length/width);
-  const midY=height/2;
-  ctx.clearRect(0,0,width,height);
-  ctx.fillStyle='#fff'; ctx.fillRect(0,0,width,height);
-  ctx.lineWidth=1; ctx.strokeStyle='#007acc'; ctx.beginPath();
-  for(let x=0;x<width;x++){
-    const start=x*step; let min=1,max=-1;
-    for(let i=0;i<step&&(start+i)<data.length;i++){
-      const v=data[start+i];
-      if(v<min)min=v; if(v>max) max=v;
-    }
-    const y1=midY+min*midY; const y2=midY+max*midY;
-    ctx.moveTo(x,y1); ctx.lineTo(x,y2);
-  }
-  ctx.stroke();
+/* ---- 操作 ---- */
+playButtons.original.addEventListener('click', () => togglePlay('original'));
+playButtons.processed.addEventListener('click', () => togglePlay('processed'));
+$('stopBtn').addEventListener('click', stop);
+
+const pointerTime = e => {
+  const box = waveform.getBoundingClientRect();
+  return Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * originalBuffer.duration;
+};
+seek.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  seek.setPointerCapture(e.pointerId);
+  scrub = pointerTime(e);
+  drawProgress(); drawZoom();
+});
+seek.addEventListener('pointermove', e => {
+  if (scrub === null) return;
+  scrub = pointerTime(e);
+  drawProgress(); drawZoom();
+});
+seek.addEventListener('pointerup', () => {
+  if (scrub === null) return;
+  const t = scrub;
+  scrub = null;
+  seekTo(t);
+});
+seek.addEventListener('pointercancel', () => { scrub = null; refresh(); });
+seek.addEventListener('keydown', e => {
+  const d = originalBuffer.duration, small = Math.min(1, d / 20);
+  const to = {
+    ArrowLeft: position() - small, ArrowDown: position() - small,
+    ArrowRight: position() + small, ArrowUp: position() + small,
+    PageDown: position() - d / 10, PageUp: position() + d / 10, Home: 0, End: d,
+  }[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  seekTo(to);
+});
+
+/* 加工した音声を再生中なら、同じ位置のまま新しい設定の音に切り替える */
+let applyTimer = 0;
+function settingsChanged() {
+  updateLabels();
+  if (!originalBuffer) return;
+  drawZoom();
+  clearTimeout(applyTimer);
+  applyTimer = setTimeout(() => {
+    processedBuffer = null;
+    if (mode !== 'processed') return;
+    peaks = null;
+    if (sourceNode) start();
+    refresh();
+  }, 120);
 }
+srSlider.addEventListener('input', settingsChanged);
+bitSlider.addEventListener('input', settingsChanged);
+window.addEventListener('resize', refresh);
 
-/* ボタン押下スタイル制御 */
-function setActiveButton(btn){
-  [playOriginalBtn,playProcessedBtn].forEach(b=>b.classList.remove('active'));
-  if(btn) btn.classList.add('active');
-}
-
-/* オリジナル再生 */
-function playOriginal(){
-  stopAudio();
-  if(!originalBuffer) return;
-  sourceNode = audioCtx.createBufferSource();
-  sourceNode.buffer = originalBuffer;
-  sourceNode.connect(audioCtx.destination);
-  sourceNode.start();
-  sourceNode.onended = ()=>{
-    sourceNode=null;
-    stopBtn.disabled=true;
-    playOriginalBtn.disabled=false;
-    playProcessedBtn.disabled=false;
-    setActiveButton(null);
-  };
-  playOriginalBtn.disabled=true;
-  stopBtn.disabled=false;
-  playProcessedBtn.disabled=false;
-  setActiveButton(playOriginalBtn);
-}
-
-/* 加工再生 */
-function playProcessed(){
-  stopAudio();
-  if(!originalBuffer) return;
-  const srTarget=srList[srSlider.value];
-  const bitDepth=bitList[bitSlider.value];
-  const len=Math.floor(channelData.length*srTarget/origSampleRate);
-  processedBuffer = audioCtx.createBuffer(1,len,srTarget);
-  const out = processedBuffer.getChannelData(0);
-  const step=Math.pow(2,bitDepth)/2-1;
-  for(let i=0;i<len;i++){
-    const idx=Math.floor(i*origSampleRate/srTarget);
-    let v=channelData[idx]||0;
-    out[i]=Math.round(v*step)/step;
-  }
-  sourceNode = audioCtx.createBufferSource();
-  sourceNode.buffer = processedBuffer;
-  sourceNode.connect(audioCtx.destination);
-  sourceNode.start();
-  sourceNode.onended = ()=>{
-    sourceNode=null;
-    stopBtn.disabled=true;
-    playOriginalBtn.disabled=false;
-    playProcessedBtn.disabled=false;
-    setActiveButton(null);
-  };
-  playProcessedBtn.disabled=true;
-  stopBtn.disabled=false;
-  playOriginalBtn.disabled=false;
-  setActiveButton(playProcessedBtn);
-}
-
-/* 停止 */
-function stopAudio(){
-  if(sourceNode){
-    try{ sourceNode.stop(); }catch(e){}
-    sourceNode.disconnect(); sourceNode=null;
-  }
-  stopBtn.disabled=true;
-  playOriginalBtn.disabled=false;
-  playProcessedBtn.disabled=false;
-  setActiveButton(null);
-}
-
-/* イベント */
-playOriginalBtn.addEventListener('click',playOriginal);
-playProcessedBtn.addEventListener('click',playProcessed);
-stopBtn.addEventListener('click',stopAudio);
-
-srSlider.addEventListener('input',()=>{ srValueLabel.textContent=srList[srSlider.value]; });
-bitSlider.addEventListener('input',()=>{ bitValueLabel.textContent=bitList[bitSlider.value]; });
-
-window.addEventListener('resize',()=>{ if(originalBuffer) drawWaveform(originalBuffer); });
+$('srTicks').innerHTML = srList.map(v => `<span>${v}</span>`).join('');
+$('bitTicks').innerHTML = bitList.map(v => `<span>${v}</span>`).join('');
+updateLabels();
 </script>
 </body>
 </html>
